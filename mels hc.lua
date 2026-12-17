@@ -62,8 +62,6 @@ local mouse = lp:GetMouse()
 
 local cfg = {
     silentAim = true,
-    useKeybind = true,
-    silentAimKey = Enum.KeyCode.V,
     uiToggleKey = Enum.KeyCode.RightShift,
     silentAimHitChance = 100,
     silentAimFOV = 100,
@@ -444,12 +442,18 @@ do
 	-- SIDEBAR
 	--==================================================
 
-	local sidebar = Instance.new("Frame")
+		local sidebar = Instance.new("ScrollingFrame")
 	sidebar.Name = "Sidebar"
-	sidebar.Size = UDim2.fromOffset(120, 238)
+	sidebar.Size = UDim2.fromOffset(120, 196)
 	sidebar.Position = UDim2.fromOffset(12, 64)
 	sidebar.BackgroundColor3 = PURPLE
 	sidebar.BorderSizePixel = 0
+	sidebar.ScrollBarThickness = 2
+	sidebar.ScrollingDirection = Enum.ScrollingDirection.Y
+	sidebar.ScrollBarImageColor3 = PURPLE_BORDER
+	sidebar.ScrollBarImageTransparency = 0.35
+	sidebar.CanvasSize = UDim2.new(0, 0, 0, 0)
+	sidebar.ClipsDescendants = true
 	sidebar.Parent = main
 
 	--==================================================
@@ -498,12 +502,12 @@ do
 	--==================================================
 
 	local tabNames = {
-		"silent",
-		"fog",
-		"whitelist",
-		"settings"
-	}
-
+	"silent",
+	"fog",
+	"whitelist",
+	"avatar",
+	"settings"
+}
 	local buttons = {}
 	local pages = {}
 	local tabTransitionId = 0
@@ -1372,6 +1376,192 @@ do
 	end)
 
 	--==================================================
+	-- AVATAR PAGE
+	--==================================================
+
+	local avatarPage = pages["avatar"]
+
+	local avatarLayout = Instance.new("UIListLayout")
+	avatarLayout.Padding = UDim.new(0, 8)
+	avatarLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	avatarLayout.Parent = avatarPage
+
+	local avatarPadding = Instance.new("UIPadding")
+	avatarPadding.PaddingLeft = UDim.new(0, 10)
+	avatarPadding.PaddingRight = UDim.new(0, 10)
+	avatarPadding.PaddingTop = UDim.new(0, 8)
+	avatarPadding.PaddingBottom = UDim.new(0, 10)
+	avatarPadding.Parent = avatarPage
+
+	-- Track original transparency values so we can restore them
+	local avatarOriginalState = {
+		headless = nil,  -- table of {instance, originalTransparency}
+		korblox = nil,
+		headlessEnabled = false,
+		korbloxEnabled = false,
+	}
+
+	local function getCharacterParts()
+		local char = lp.Character
+		if not char then return {} end
+		local parts = {}
+		for _, d in ipairs(char:GetDescendants()) do
+			if d:IsA("BasePart") then
+				parts[d.Name] = d
+			end
+		end
+		return parts
+	end
+
+	local function applyHeadless()
+		local char = lp.Character
+		if not char then return end
+		avatarOriginalState.headless = {}
+
+		-- Head + face accessories
+		local head = char:FindFirstChild("Head")
+		if head and head:IsA("BasePart") then
+			table.insert(avatarOriginalState.headless, {instance = head, original = head.Transparency})
+			head.Transparency = 1
+		end
+
+		-- Face (Decal / Texture / Mesh / Accessory)
+		for _, d in ipairs(char:GetDescendants()) do
+			if d:IsA("Decal") or d:IsA("Texture") then
+				-- Face textures usually live under Head
+				if d.Parent and d.Parent.Name == "Head" then
+					table.insert(avatarOriginalState.headless, {instance = d, original = d.Transparency})
+					d.Transparency = 1
+				end
+			elseif d:IsA("Accessory") then
+				local handle = d:FindFirstChild("Handle")
+				if handle and handle:IsA("BasePart") then
+					local n = string.lower(d.Name)
+					if n:find("face") or n:find("head") or n:find("hat") or n:find("hair") then
+						table.insert(avatarOriginalState.headless, {instance = handle, original = handle.Transparency})
+						handle.Transparency = 1
+					end
+				end
+			end
+		end
+
+		-- Hide any existing "Head" accessory handles (non-tool)
+		for _, a in ipairs(char:GetChildren()) do
+			if a:IsA("Accessory") then
+				local n = string.lower(a.Name)
+				if n:find("face") or n:find("head") or n:find("hat") or n:find("hair") then
+					local handle = a:FindFirstChild("Handle")
+					if handle and handle:IsA("BasePart") then
+						table.insert(avatarOriginalState.headless, {instance = handle, original = handle.Transparency})
+						handle.Transparency = 1
+					end
+				end
+			end
+		end
+	end
+
+	local function restoreHeadless()
+		if avatarOriginalState.headless then
+			for _, entry in ipairs(avatarOriginalState.headless) do
+				if entry.instance and entry.instance.Parent then
+					entry.instance.Transparency = entry.original
+				end
+			end
+			avatarOriginalState.headless = nil
+		end
+	end
+
+	local function applyKorblox()
+		local char = lp.Character
+		if not char then return end
+		avatarOriginalState.korblox = {}
+
+		local legParts = {
+			"LeftUpperLeg",
+			"LeftLowerLeg",
+			"LeftFoot",
+			"LeftUpperArm", -- sometimes korblox meshes attach here; harmless
+		}
+		for _, partName in ipairs(legParts) do
+			local part = char:FindFirstChild(partName)
+			if part and part:IsA("BasePart") then
+				table.insert(avatarOriginalState.korblox, {instance = part, original = part.Transparency})
+				part.Transparency = 1
+			end
+		end
+
+		-- Also hide any accessory handles on the left leg
+		for _, d in ipairs(char:GetDescendants()) do
+			if d:IsA("Accessory") then
+				local n = string.lower(d.Name)
+				if n:find("korblox") or n:find("leftleg") or n:find("leftleg") then
+					local handle = d:FindFirstChild("Handle")
+					if handle and handle:IsA("BasePart") then
+						table.insert(avatarOriginalState.korblox, {instance = handle, original = handle.Transparency})
+						handle.Transparency = 1
+					end
+				end
+			end
+		end
+	end
+
+	local function restoreKorblox()
+		if avatarOriginalState.korblox then
+			for _, entry in ipairs(avatarOriginalState.korblox) do
+				if entry.instance and entry.instance.Parent then
+					entry.instance.Transparency = entry.original
+				end
+			end
+			avatarOriginalState.korblox = nil
+		end
+	end
+
+	local function refreshAvatarToggles()
+		if avatarOriginalState.headlessEnabled then
+			restoreHeadless()
+			applyHeadless()
+		end
+		if avatarOriginalState.korbloxEnabled then
+			restoreKorblox()
+			applyKorblox()
+		end
+	end
+
+	-- Re-apply after respawn
+	lp.CharacterAdded:Connect(function()
+		task.wait(0.5)
+		refreshAvatarToggles()
+	end)
+
+	-- Headless toggle
+	createToggle(avatarPage, "Headless", false, 1, function(v)
+		avatarOriginalState.headlessEnabled = v
+		if v then
+			applyHeadless()
+		else
+			restoreHeadless()
+		end
+	end)
+
+	-- Korblox toggle
+	createToggle(avatarPage, "Korblox", false, 2, function(v)
+		avatarOriginalState.korbloxEnabled = v
+		if v then
+			applyKorblox()
+		else
+			restoreKorblox()
+		end
+	end)
+
+	-- Update avatar canvas
+	local function updateAvatarCanvas()
+		avatarPage.CanvasSize = UDim2.new(0, 0, 0, avatarLayout.AbsoluteContentSize.Y + 20)
+	end
+	task.wait(0.1)
+	updateAvatarCanvas()
+	avatarLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(updateAvatarCanvas)
+
+	--==================================================
 	-- SETTINGS PAGE
 	--==================================================
 
@@ -1421,14 +1611,14 @@ do
 	menuKeyStroke.Transparency = 0.45
 	menuKeyStroke.Parent = menuKeyButton
 
-	local selectedKey = Enum.KeyCode.RightShift
+	local selectedKey = Enum.KeyCode.F6
 	local listeningForKey = false
 
 	local menuKeyText = Instance.new("TextLabel")
 	menuKeyText.Size = UDim2.new(1, -24, 1, 0)
 	menuKeyText.Position = UDim2.fromOffset(12, 0)
 	menuKeyText.BackgroundTransparency = 1
-	menuKeyText.Text = "Right Shift"
+	menuKeyText.Text = "F6"
 	menuKeyText.TextColor3 = TEXT
 	menuKeyText.TextSize = 12
 	menuKeyText.Font = Enum.Font.GothamMedium
@@ -1448,86 +1638,11 @@ do
 		clickSound:Play()
 	end)
 
-	-- V Key (Silent Aim Toggle)
-	local vKeyLabel = Instance.new("TextLabel")
-	vKeyLabel.Size = UDim2.new(1, 0, 0, 18)
-	vKeyLabel.BackgroundTransparency = 1
-	vKeyLabel.Text = "Toggle Aim Key"
-	vKeyLabel.TextColor3 = TEXT
-	vKeyLabel.TextSize = 12
-	vKeyLabel.Font = Enum.Font.GothamMedium
-	vKeyLabel.TextXAlignment = Enum.TextXAlignment.Left
-	vKeyLabel.LayoutOrder = 3
-	vKeyLabel.Parent = settingsPage
-
-	local vKeyButton = Instance.new("TextButton")
-	vKeyButton.Name = "VKey"
-	vKeyButton.Size = UDim2.new(1, 0, 0, 34)
-	vKeyButton.BackgroundColor3 = PURPLE_LIGHT
-	vKeyButton.BorderSizePixel = 0
-	vKeyButton.Text = ""
-	vKeyButton.AutoButtonColor = false
-	vKeyButton.LayoutOrder = 4
-	vKeyButton.Parent = settingsPage
-
-	local vKeyCorner = Instance.new("UICorner")
-	vKeyCorner.CornerRadius = UDim.new(0, 8)
-	vKeyCorner.Parent = vKeyButton
-
-	local vKeyStroke = Instance.new("UIStroke")
-	vKeyStroke.Color = PURPLE_BORDER
-	vKeyStroke.Thickness = 1
-	vKeyStroke.Transparency = 0.45
-	vKeyStroke.Parent = vKeyButton
-
-	local vKeyText = Instance.new("TextLabel")
-	vKeyText.Size = UDim2.new(1, -24, 1, 0)
-	vKeyText.Position = UDim2.fromOffset(12, 0)
-	vKeyText.BackgroundTransparency = 1
-	vKeyText.Text = "V"
-	vKeyText.TextColor3 = TEXT
-	vKeyText.TextSize = 12
-	vKeyText.Font = Enum.Font.GothamMedium
-	vKeyText.TextXAlignment = Enum.TextXAlignment.Left
-	vKeyText.Parent = vKeyButton
-
-	local listeningForVKey = false
-
-	vKeyButton.MouseEnter:Connect(function()
-		hoverSound:Stop()
-		hoverSound:Play()
-	end)
-
-	vKeyButton.MouseButton1Click:Connect(function()
-		listeningForVKey = true
-		vKeyText.Text = "Press a key..."
-		vKeyText.TextColor3 = Color3.fromRGB(180, 150, 195)
-		clickSound:Stop()
-		clickSound:Play()
-	end)
-
-	-- Update settings canvas
-	local function updateSettingsCanvas()
-		local totalHeight = 0
-		for _, child in pairs(settingsPage:GetChildren()) do
-			if child:IsA("Frame") then
-				totalHeight = totalHeight + child.Size.Y.Offset + 8
-			end
-		end
-		settingsPage.CanvasSize = UDim2.new(0, 0, 0, totalHeight + 20)
-	end
-
-	task.wait(0.1)
-	updateSettingsCanvas()
-	settingsLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-		updateSettingsCanvas()
-	end)
-
 	--==================================================
 	-- KEYBIND LISTENER
 	--==================================================
 
-	UserInputService.InputBegan:Connect(function(input, processed)
+		UserInputService.InputBegan:Connect(function(input, processed)
 		if listeningForKey then
 			if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode ~= Enum.KeyCode.Unknown then
 				selectedKey = input.KeyCode
@@ -1541,26 +1656,11 @@ do
 			end
 		end
 
-		if listeningForVKey then
-			if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode ~= Enum.KeyCode.Unknown then
-				cfg.silentAimKey = input.KeyCode
-				listeningForVKey = false
-				vKeyText.Text = input.KeyCode.Name
-				vKeyText.TextColor3 = TEXT
-				clickSound:Stop()
-				clickSound:Play()
-				return
-			end
-		end
-
 		if processed then return end
 
 		if input.UserInputType == Enum.UserInputType.Keyboard then
 			if input.KeyCode == selectedKey then
 				main.Visible = not main.Visible
-			end
-			if cfg.useKeybind and input.KeyCode == cfg.silentAimKey then
-				cfg.silentAim = not cfg.silentAim
 			end
 		end
 	end)
@@ -1569,12 +1669,22 @@ do
 	-- PLAYER PROFILE
 	--==================================================
 
+	-- Solid backing so nothing can ever draw over the profile area
+	local profileBg = Instance.new("Frame")
+	profileBg.Name = "ProfileBg"
+	profileBg.Size = UDim2.fromOffset(120, 56)
+	profileBg.Position = UDim2.fromOffset(12, 256)
+	profileBg.BackgroundColor3 = PURPLE
+	profileBg.BorderSizePixel = 0
+	profileBg.ZIndex = 24
+	profileBg.Parent = main
+
 	local profile = Instance.new("Frame")
 	profile.Name = "Profile"
 	profile.Size = UDim2.fromOffset(112, 48)
 	profile.Position = UDim2.fromOffset(5, 260)
 	profile.BackgroundTransparency = 1
-	profile.ZIndex = 7
+	profile.ZIndex = 25
 	profile.Parent = main
 
 	local profileAvatar = Instance.new("ImageLabel")
@@ -1624,11 +1734,23 @@ do
 	-- TAB LAYOUT
 	--==================================================
 
-	local tabLayout = Instance.new("UIListLayout")
+		local tabLayout = Instance.new("UIListLayout")
 	tabLayout.Padding = UDim.new(0, 7)
 	tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	tabLayout.Parent = sidebar
+
+	local tabSidebarPadding = Instance.new("UIPadding")
+	tabSidebarPadding.PaddingTop = UDim.new(0, 4)
+	tabSidebarPadding.PaddingBottom = UDim.new(0, 4)
+	tabSidebarPadding.Parent = sidebar
+
+	local function updateSidebarCanvas()
+		sidebar.CanvasSize = UDim2.new(0, 0, 0, tabLayout.AbsoluteContentSize.Y + 8)
+	end
+	task.wait(0.1)
+	updateSidebarCanvas()
+	tabLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(updateSidebarCanvas)
 
 	--==================================================
 	-- TABS (lowercase)
@@ -1819,20 +1941,3 @@ do
 	):Play()
 
 end
-
-print("")
-print("═══════════════════════════════════════════")
-print("  ✧ MEL'S HC - Dark Purple GUI")
-print("═══════════════════════════════════════════")
-print("  ✅ Silent Aim - All options working")
-print("  ✅ FOV Circle Display")
-print("  ✅ 16 Body Parts + Closest Part")
-print("  ✅ Fog Tab with 10 Preset Colors")
-print("  ✅ Whitelist System - Click players")
-print("  ✅ Knock Check - No shooting downed")
-print("  ✅ Wall Check - No shooting through walls")
-print("  ✅ Revolver Bypass")
-print("  ✅ Max FOV: 1000")
-print("  ✅ Right Shift to toggle menu")
-print("  ✅ V to toggle aim")
-print("═══════════════════════════════════════════")
